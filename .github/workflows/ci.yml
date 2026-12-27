@@ -39,10 +39,12 @@ jobs:
       - name: Install FUSE helpers
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq fuse3 libfuse3-3
+          sudo apt-get install -y -qq fuse3
           # Work around a runner image that shipped a non-setuid
           # /usr/local/bin/fusermount3 shadowing the setuid helper.
-          sudo ln -sf /usr/bin/fusermount3 /usr/local/bin/fusermount3
+          FUSERMOUNT_HELPER="$(dpkg -L fuse3 | grep '/fusermount3$' | head -1 || true)"
+          FUSERMOUNT_HELPER="${FUSERMOUNT_HELPER:-/usr/bin/fusermount3}"
+          sudo ln -sf "$FUSERMOUNT_HELPER" /usr/local/bin/fusermount3
           if [ ! -e /dev/fuse ]; then
             sudo modprobe fuse
           fi
