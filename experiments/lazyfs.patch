@@ -1,0 +1,82 @@
+diff --git a/lazyfs/include/lazyfs/fusepp/Fuse.h b/lazyfs/include/lazyfs/fusepp/Fuse.h
+index f2e074e..e558295 100644
+--- a/lazyfs/include/lazyfs/fusepp/Fuse.h
++++ b/lazyfs/include/lazyfs/fusepp/Fuse.h
+@@ -170,7 +170,7 @@ template<class T> class Fuse {
+         operations_.write_buf   = T::lfs_write_buf;
+         operations_.read_buf    = T::lfs_read_buf;
+         operations_.flock       = T::lfs_flock;
+-        operations_.fallocate   = T::lfs_fallocate;
++        operations_.fallocate   = T::lfs_fallocate_op;
+     }
+ 
+     static struct fuse_operations operations_;
+diff --git a/lazyfs/include/lazyfs/lazyfs.hpp b/lazyfs/include/lazyfs/lazyfs.hpp
+index 0ce11d1..0783252 100644
+--- a/lazyfs/include/lazyfs/lazyfs.hpp
++++ b/lazyfs/include/lazyfs/lazyfs.hpp
+@@ -308,6 +308,8 @@ class LazyFS : public Fusepp::Fuse<LazyFS> {
+ 
+     static int lfs_truncate (const char* path, off_t size, struct fuse_file_info* fi);
+ 
++    static int lfs_fallocate_op (const char* path, int mode, off_t offset, off_t length, struct fuse_file_info* fi);
++
+     off_t lfs_lseek (const char* path, off_t off, int whence, struct fuse_file_info* fi);
+ 
+     //#ifdef HAVE_UTIMENSAT
+diff --git a/lazyfs/src/lazyfs.cpp b/lazyfs/src/lazyfs.cpp
+index 3a59f01..1a69506 100644
+--- a/lazyfs/src/lazyfs.cpp
++++ b/lazyfs/src/lazyfs.cpp
+@@ -7,6 +7,7 @@
+  *
+  */
+ 
++#include <fcntl.h>
+ #include <chrono>
+ #include <cmath>
+ #include <ctime>
+@@ -1690,7 +1691,7 @@ int LazyFS::lfs_rename (const char* from, const char* to, unsigned int flags) {
+ 
+     int res;
+ 
+-    if (flags)
++    if (flags & ~RENAME_NOREPLACE)
+         return -EINVAL;
+ 
+     string last_owner (from);
+@@ -1702,12 +1703,12 @@ int LazyFS::lfs_rename (const char* from, const char* to, unsigned int flags) {
+         // from: is a dir, because getattr does not cache dirs
+ 
+         lfs_recursive_rename (from, to, flags);
+-        res = rename (from, to);
++        res = flags ? renameat2 (AT_FDCWD, from, AT_FDCWD, to, flags) : rename (from, to);
+ 
+     } else {
+ 
+         res = this_ ()->FSCache->rename_item (last_owner, new_owner) ? 0 : -1;
+-        res = rename (from, to);
++        res = flags ? renameat2 (AT_FDCWD, from, AT_FDCWD, to, flags) : rename (from, to);
+     }
+ 
+     if (res == -1)
+@@ -1719,6 +1720,19 @@ int LazyFS::lfs_rename (const char* from, const char* to, unsigned int flags) {
+     return 0;
+ }
+ 
++int LazyFS::lfs_fallocate_op (const char* path, int mode, off_t offset, off_t length, struct fuse_file_info* fi) {
++    // Acklost harness addition: zvec preallocates index files with
++    // fallocate(FALLOC_FL_KEEP_SIZE). LazyFS caches data itself, so keeping
++    // the file size unchanged and succeeding is sufficient for durability
++    // simulation; unsupported hole-punch operations still fail.
++    (void) fi;
++    if (mode == 0 || mode == FALLOC_FL_KEEP_SIZE) {
++        spdlog::info ("[lazyfs.ops]: fallocate(path={},mode={},offset={},length={})", path, mode, offset, length);
++        return 0;
++    }
++    return -EOPNOTSUPP;
++}
++
+ int LazyFS::lfs_truncate (const char* path, off_t truncate_size, struct fuse_file_info* fi) {
+     cout << ">> FTRUNCATE" << endl;
+ 

@@ -1,0 +1,194 @@
+[
+  {
+    "name": "sqlite_full",
+    "engine": "sqlite_full",
+    "kind": "control",
+    "title": "SQLite control — synchronous=FULL",
+    "description": "Insert 16 rows with per-row commits and PRAGMA synchronous=FULL on the LazyFS mount.",
+    "records": 16,
+    "delay_s": 0.0,
+    "extra_env": {},
+    "report_trials": 50,
+    "expected": "durable",
+    "issue": null,
+    "claim": {
+      "strength": "control",
+      "quote": "When synchronous is FULL (2), the SQLite database engine will use the xSync method of the VFS to ensure that all content is safely written to the disk surface prior to continuing.",
+      "url": "https://www.sqlite.org/pragma.html#pragma_synchronous",
+      "note": "SYNC ON is expected to survive; SYNC OFF is the negative control expected to lose acknowledged commits."
+    }
+  },
+  {
+    "name": "sqlite_off",
+    "engine": "sqlite_off",
+    "kind": "control",
+    "title": "SQLite negative control — synchronous=OFF",
+    "description": "Insert 16 rows with per-row commits and PRAGMA synchronous=OFF on the LazyFS mount.",
+    "records": 16,
+    "delay_s": 0.0,
+    "extra_env": {},
+    "report_trials": 50,
+    "expected": "loss",
+    "issue": null,
+    "claim": {
+      "strength": "control",
+      "quote": "When synchronous is FULL (2), the SQLite database engine will use the xSync method of the VFS to ensure that all content is safely written to the disk surface prior to continuing.",
+      "url": "https://www.sqlite.org/pragma.html#pragma_synchronous",
+      "note": "SYNC ON is expected to survive; SYNC OFF is the negative control expected to lose acknowledged commits."
+    }
+  },
+  {
+    "name": "qdrant",
+    "engine": "qdrant",
+    "kind": "vector_store",
+    "title": "Qdrant 1.21.0 — default collection, upsert wait=true",
+    "description": "Create a 4-D collection, checkpoint setup, upsert 32 points with wait=true, cut power.",
+    "records": 32,
+    "delay_s": 0.0,
+    "extra_env": {},
+    "report_trials": 50,
+    "expected": "durable",
+    "issue": null,
+    "claim": {
+      "strength": "explicit_power_loss",
+      "quote": "Once a change has been added to the WAL, it will not be lost even if a power loss occurs.",
+      "url": "https://qdrant.tech/documentation/manage-data/storage/",
+      "note": ""
+    }
+  },
+  {
+    "name": "weaviate",
+    "engine": "weaviate",
+    "kind": "vector_store",
+    "title": "Weaviate 1.40.1 — 200-object batch, immediate power cut",
+    "description": "Create class Docs (vectorizer none), checkpoint, import 200 objects in one batch, cut immediately.",
+    "records": 200,
+    "delay_s": 0.0,
+    "extra_env": {},
+    "report_trials": 20,
+    "expected": "loss",
+    "issue": "https://github.com/weaviate/weaviate/issues/13563",
+    "claim": {
+      "strength": "explicit_crash",
+      "quote": "Each write operation is immediately persisted and also tolerant to application and system crashes. By the time Weaviate has responded with a successful status to your ingestion request, an LSM store WAL entry will have been created.",
+      "url": "https://docs.weaviate.io/weaviate/concepts/storage",
+      "note": "Issue #13563 reports that the LSM WAL is only written (not fsynced) before acknowledgement and the HNSW commit log is not fsynced until rotation."
+    }
+  },
+  {
+    "name": "weaviate_flush",
+    "engine": "weaviate",
+    "kind": "vector_store",
+    "title": "Weaviate 1.40.1 — memtable flush (5 s) then power cut after 10 s",
+    "description": "Same 200-object batch with PERSISTENCE_MEMTABLES_FLUSH_DIRTY_AFTER_SECONDS=5 and a 10 s wait before cutting power, to test the object-store-flushed / HNSW-log-lost branch from issue #13563.",
+    "records": 200,
+    "delay_s": 10.0,
+    "extra_env": {
+      "PERSISTENCE_MEMTABLES_FLUSH_DIRTY_AFTER_SECONDS": "5"
+    },
+    "report_trials": 5,
+    "expected": "loss",
+    "issue": "https://github.com/weaviate/weaviate/issues/13563",
+    "claim": {
+      "strength": "explicit_crash",
+      "quote": "Each write operation is immediately persisted and also tolerant to application and system crashes. By the time Weaviate has responded with a successful status to your ingestion request, an LSM store WAL entry will have been created.",
+      "url": "https://docs.weaviate.io/weaviate/concepts/storage",
+      "note": "Issue #13563 reports that the LSM WAL is only written (not fsynced) before acknowledgement and the HNSW commit log is not fsynced until rotation."
+    }
+  },
+  {
+    "name": "chroma",
+    "engine": "chroma",
+    "kind": "vector_store",
+    "title": "Chroma 1.5.9 — PersistentClient, 32 records",
+    "description": "PersistentClient collection with explicit embeddings; add 32 records, cut power immediately.",
+    "records": 32,
+    "delay_s": 0.0,
+    "extra_env": {},
+    "report_trials": 30,
+    "expected": "durable",
+    "issue": null,
+    "claim": {
+      "strength": "persistence",
+      "quote": "Chroma durably persists each collection to disk.",
+      "url": "https://docs.trychroma.com/guides/performance/single-node",
+      "note": ""
+    }
+  },
+  {
+    "name": "lancedb",
+    "engine": "lancedb",
+    "kind": "vector_store",
+    "title": "LanceDB 0.42.1 — committed append, 32 records",
+    "description": "Create table with baseline row, checkpoint, append 32 rows, cut power immediately.",
+    "records": 32,
+    "delay_s": 0.0,
+    "extra_env": {},
+    "report_trials": 30,
+    "expected": "descriptive",
+    "issue": null,
+    "claim": {
+      "strength": "commit_storage",
+      "quote": "A table transaction commits its changes atomically: readers see the committed table version, not a partially applied transaction. ... A committed table version is stored in the table's configured storage.",
+      "url": "https://docs.lancedb.com/enterprise/v1-14-0/basics/guarantees",
+      "note": "No explicit power-loss fsync guarantee; local filesystem storage is covered by the committed-version statement."
+    }
+  },
+  {
+    "name": "sqlite_vec",
+    "engine": "sqlite_vec",
+    "kind": "vector_store",
+    "title": "sqlite-vec 0.1.9 — vec0 table, default SQLite synchronous",
+    "description": "Create vec0 virtual table with 4-D embeddings, insert 32 rows and commit, cut power immediately.",
+    "records": 32,
+    "delay_s": 0.0,
+    "extra_env": {},
+    "report_trials": 40,
+    "expected": "descriptive",
+    "issue": null,
+    "claim": {
+      "strength": "descriptive",
+      "quote": "sqlite-vec is a SQLite virtual table extension; durability follows SQLite transaction and PRAGMA settings. No separate power-loss guarantee was found.",
+      "url": "https://github.com/asg017/sqlite-vec",
+      "note": "Default Python sqlite3 connection uses synchronous=FULL (2) and rollback journal mode."
+    }
+  },
+  {
+    "name": "zvec",
+    "engine": "zvec",
+    "kind": "vector_store",
+    "title": "zvec 0.9.0 — insert without explicit flush, 32 docs",
+    "description": "Create collection and insert 32 docs (status code 0 each), cut power immediately.",
+    "records": 32,
+    "delay_s": 0.0,
+    "extra_env": {},
+    "report_trials": 30,
+    "expected": "loss",
+    "issue": "https://github.com/alibaba/zvec/issues/789",
+    "claim": {
+      "strength": "explicit_power_loss",
+      "quote": "Durable Storage: Write-ahead logging (WAL) guarantees persistence — data is never lost, even on process crash or power failure.",
+      "url": "https://zvec.org/en/docs/db/",
+      "note": "Issue #789 reports acknowledged data loss and manifest/orphan recovery corruption on power loss."
+    }
+  },
+  {
+    "name": "zvec_flush",
+    "engine": "zvec_flush",
+    "kind": "vector_store",
+    "title": "zvec 0.9.0 — explicit collection.flush() then power cut",
+    "description": "Create collection, insert 32 docs, call collection.flush() before acknowledgement, cut power.",
+    "records": 32,
+    "delay_s": 0.0,
+    "extra_env": {},
+    "report_trials": 10,
+    "expected": "loss",
+    "issue": "https://github.com/alibaba/zvec/issues/789",
+    "claim": {
+      "strength": "explicit_power_loss",
+      "quote": "Durable Storage: Write-ahead logging (WAL) guarantees persistence — data is never lost, even on process crash or power failure.",
+      "url": "https://zvec.org/en/docs/db/",
+      "note": "Issue #789 reports acknowledged data loss and manifest/orphan recovery corruption on power loss."
+    }
+  }
+]
